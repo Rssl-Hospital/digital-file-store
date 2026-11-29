@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -12,9 +13,10 @@ header{background:#123c69;color:white;padding:22px 5%;display:flex;justify-conte
 header h2{margin:0}
 main{max-width:1000px;margin:35px auto;padding:0 18px}
 .panel{background:white;padding:22px;border-radius:12px;margin-bottom:22px;box-shadow:0 3px 15px #0000000b}
-input,textarea{width:100%;padding:12px;margin:7px 0 14px;border:1px solid #ccd4df;border-radius:7px;font-size:15px}
+input,textarea,select{width:100%;padding:12px;margin:7px 0 14px;border:1px solid #ccd4df;border-radius:7px;font-size:15px}
 button{border:0;border-radius:7px;padding:11px 17px;background:#1769aa;color:white;cursor:pointer;font-size:14px}
 button:hover{opacity:.88}
+button:disabled{opacity:.5;cursor:not-allowed}
 button.danger{background:#c0392b}
 button.secondary{background:#596579}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:17px}
@@ -22,8 +24,11 @@ button.secondary{background:#596579}
 .price{font-size:21px;font-weight:bold;color:#1769aa}
 .small{font-size:13px;color:#687587}
 .hidden{display:none!important}
-#message{padding:12px;border-radius:7px;margin:12px 0;background:#edf4ff}
+#message{padding:12px;border-radius:7px;margin:12px 0;background:#edf4ff;overflow-wrap:anywhere}
 footer{text-align:center;padding:25px;color:#718096}
+.drive-box{background:#f4f8fc;border:1px solid #dce5ef;border-radius:8px;padding:15px;margin:12px 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row button{margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -54,16 +59,36 @@ footer{text-align:center;padding:25px;color:#718096}
   <section id="adminPanel" class="panel hidden">
     <h2>Dashboard Administrator</h2>
     <p id="adminEmail" class="small"></p>
+
+    <div class="drive-box">
+      <h3>Google Drive</h3>
+      <p class="small">Pilih file dari folder DIGITAL FILE STORE.</p>
+      <div class="row">
+        <button type="button" id="refreshDriveButton">Muat File Google Drive</button>
+        <span id="driveStatus" class="small">Belum dimuat.</span>
+      </div>
+    </div>
+
     <h3>Tambah Produk</h3>
     <form id="productForm">
       <label>Nama produk</label>
       <input id="productName" required maxlength="150">
+
       <label>Deskripsi</label>
       <textarea id="productDescription" rows="3"></textarea>
+
       <label>Harga (Rupiah)</label>
       <input id="productPrice" type="number" min="1" step="1" required>
-      <button type="submit">Simpan Produk</button>
+
+      <label>Pilih file produk dari Google Drive</label>
+      <select id="driveFileSelect" required>
+        <option value="">Muat daftar file terlebih dahulu</option>
+      </select>
+
+      <p class="small">File yang dipilih akan dihubungkan dengan produk ini.</p>
+      <button type="submit" id="saveProductButton">Simpan Produk</button>
     </form>
+
     <button id="logoutButton" class="danger">Logout Admin</button>
   </section>
 
@@ -90,6 +115,9 @@ const db = window.supabase.createClient(
 
 const $ = id => document.getElementById(id);
 
+let currentIsAdmin = false;
+let driveFiles = [];
+
 function message(text) {
   $("message").textContent = text;
   $("message").classList.remove("hidden");
@@ -107,6 +135,7 @@ function rupiah(value) {
   }).format(value);
 }
 
+// Memuat daftar produk
 async function loadProducts() {
   const { data, error } = await db
     .from("products")
@@ -158,8 +187,69 @@ async function loadProducts() {
   });
 }
 
-let currentIsAdmin = false;
+// Mengambil file dari Google Drive melalui Edge Function
+async function loadDriveFiles() {
+  if (!currentIsAdmin) {
+    message("Login sebagai Admin terlebih dahulu.");
+    return;
+  }
 
+  $("refreshDriveButton").disabled = true;
+  $("driveStatus").textContent = "Menghubungkan ke Google Drive...";
+  $("driveFileSelect").replaceChildren();
+
+  const loadingOption = document.createElement("option");
+  loadingOption.value = "";
+  loadingOption.textContent = "Memuat file...";
+  $("driveFileSelect").append(loadingOption);
+
+  const { data, error } = await db.functions.invoke("google-drive-list");
+
+  $("refreshDriveButton").disabled = false;
+
+  if (error) {
+    driveFiles = [];
+    $("driveFileSelect").replaceChildren();
+    $("driveFileSelect").add(new Option("Gagal memuat file", ""));
+    $("driveStatus").textContent = "Gagal terhubung.";
+    message("Gagal mengambil file Google Drive: " + error.message);
+    return;
+  }
+
+  if (!data || !data.success || !Array.isArray(data.files)) {
+    driveFiles = [];
+    $("driveFileSelect").replaceChildren();
+    $("driveFileSelect").add(new Option("Respons Google Drive tidak valid", ""));
+    $("driveStatus").textContent = "Respons tidak valid.";
+    message("Data file Google Drive tidak sesuai.");
+    return;
+  }
+
+  driveFiles = data.files;
+
+  $("driveFileSelect").replaceChildren();
+  $("driveFileSelect").add(new Option("-- Pilih file produk --", ""));
+
+  driveFiles.forEach(file => {
+    const option = document.createElement("option");
+    option.value = file.id;
+    option.textContent = file.name;
+    $("driveFileSelect").append(option);
+  });
+
+  $("driveStatus").textContent =
+    driveFiles.length + " file ditemukan.";
+
+  if (driveFiles.length === 0) {
+    $("driveFileSelect").replaceChildren();
+    $("driveFileSelect").add(new Option("Folder belum memiliki file", ""));
+    message("Folder Google Drive belum memiliki file.");
+  } else {
+    hideMessage();
+  }
+}
+
+// Memeriksa hak administrator
 async function checkAdmin(session) {
   currentIsAdmin = false;
   $("adminPanel").classList.add("hidden");
@@ -188,9 +278,12 @@ async function checkAdmin(session) {
   $("adminEmail").textContent = "Login sebagai: " + session.user.email;
   $("adminPanel").classList.remove("hidden");
   $("adminButton").textContent = "Dashboard Admin";
+
   await loadProducts();
+  await loadDriveFiles();
 }
 
+// Tombol login/dashboard
 $("adminButton").addEventListener("click", async () => {
   const { data } = await db.auth.getSession();
 
@@ -206,6 +299,7 @@ $("cancelLogin").addEventListener("click", () => {
   $("loginPanel").classList.add("hidden");
 });
 
+// Login
 $("loginForm").addEventListener("submit", async event => {
   event.preventDefault();
   hideMessage();
@@ -225,6 +319,10 @@ $("loginForm").addEventListener("submit", async event => {
   message("Login berhasil.");
 });
 
+// Muat ulang file Drive
+$("refreshDriveButton").addEventListener("click", loadDriveFiles);
+
+// Menambahkan produk sekaligus menghubungkan file Drive
 $("productForm").addEventListener("submit", async event => {
   event.preventDefault();
   hideMessage();
@@ -237,29 +335,91 @@ $("productForm").addEventListener("submit", async event => {
   const name = $("productName").value.trim();
   const description = $("productDescription").value.trim();
   const price = Number($("productPrice").value);
+  const selectedFileId = $("driveFileSelect").value;
 
   if (!name || !Number.isSafeInteger(price) || price <= 0) {
     message("Nama dan harga produk harus diisi dengan benar.");
     return;
   }
 
-  const { error } = await db.from("products").insert({
-    name,
-    description,
-    price,
-    is_active: true
-  });
-
-  if (error) {
-    message("Gagal menyimpan produk: " + error.message);
+  if (!selectedFileId) {
+    message("Silakan pilih file Google Drive untuk produk ini.");
     return;
   }
 
-  $("productForm").reset();
-  message("Produk berhasil ditambahkan.");
-  await loadProducts();
+  const selectedFile = driveFiles.find(
+    file => file.id === selectedFileId
+  );
+
+  if (!selectedFile) {
+    message("File tidak ditemukan. Muat ulang daftar Google Drive.");
+    return;
+  }
+
+  $("saveProductButton").disabled = true;
+  $("saveProductButton").textContent = "Menyimpan...";
+
+  try {
+    // Simpan produk dan ambil ID-nya
+    const { data: product, error: productError } = await db
+      .from("products")
+      .insert({
+        name,
+        description,
+        price,
+        is_active: true
+      })
+      .select("id")
+      .single();
+
+    if (productError) {
+      throw new Error("Gagal menyimpan produk: " + productError.message);
+    }
+
+    // Hubungkan produk dengan file Google Drive
+    const { error: fileError } = await db
+      .from("product_files")
+      .insert({
+        id: crypto.randomUUID(),
+        product_id: product.id,
+        drive_file_id: selectedFile.id,
+        file_name: selectedFile.name,
+        mime_type: selectedFile.mimeType || null
+      });
+
+    if (fileError) {
+      // Batalkan produk jika file gagal dihubungkan
+      const { error: rollbackError } = await db
+        .from("products")
+        .delete()
+        .eq("id", product.id);
+
+      if (rollbackError) {
+        throw new Error(
+          "File gagal dihubungkan: " + fileError.message +
+          ". Produk juga gagal dibatalkan: " + rollbackError.message
+        );
+      }
+
+      throw new Error(
+        "File gagal dihubungkan. Produk baru sudah dibatalkan: " +
+        fileError.message
+      );
+    }
+
+    $("productForm").reset();
+    message("Produk dan file Google Drive berhasil dihubungkan!");
+    await loadProducts();
+
+  } catch (error) {
+    message(error.message || "Terjadi kesalahan saat menyimpan produk.");
+  } finally {
+    $("saveProductButton").disabled = false;
+    $("saveProductButton").textContent = "Simpan Produk";
+  }
 });
 
+// Hapus produk
 async function deleteProduct(id) {
   if (!currentIsAdmin) return;
   if (!confirm("Yakin ingin menghapus produk ini?")) return;
@@ -275,8 +435,10 @@ async function deleteProduct(id) {
   await loadProducts();
 }
 
+// Logout
 $("logoutButton").addEventListener("click", async () => {
   const { error } = await db.auth.signOut();
+
   if (error) {
     message("Logout gagal: " + error.message);
     return;
@@ -284,15 +446,20 @@ $("logoutButton").addEventListener("click", async () => {
 
   $("adminPanel").classList.add("hidden");
   currentIsAdmin = false;
+  driveFiles = [];
   $("adminButton").textContent = "Login Admin";
   message("Anda sudah logout.");
   await loadProducts();
 });
 
+// Perubahan status autentikasi
 db.auth.onAuthStateChange((_event, session) => {
-  checkAdmin(session);
+  setTimeout(() => {
+    checkAdmin(session);
+  }, 0);
 });
 
+// Pemeriksaan sesi awal
 (async () => {
   const { data } = await db.auth.getSession();
   await checkAdmin(data.session);
