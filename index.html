@@ -2,31 +2,302 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Digital File Store</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background: #f3f6fb;
-            text-align: center;
-            padding: 60px 20px;
-        }
-        .container {
-            background: white;
-            max-width: 500px;
-            margin: auto;
-            padding: 35px;
-            border-radius: 15px;
-        }
-        h1 { color: #1769aa; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digital File Store</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f3f6fb;color:#202b3c}
+header{background:#123c69;color:white;padding:22px 5%;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+header h2{margin:0}
+main{max-width:1000px;margin:35px auto;padding:0 18px}
+.panel{background:white;padding:22px;border-radius:12px;margin-bottom:22px;box-shadow:0 3px 15px #0000000b}
+input,textarea{width:100%;padding:12px;margin:7px 0 14px;border:1px solid #ccd4df;border-radius:7px;font-size:15px}
+button{border:0;border-radius:7px;padding:11px 17px;background:#1769aa;color:white;cursor:pointer;font-size:14px}
+button:hover{opacity:.88}
+button.danger{background:#c0392b}
+button.secondary{background:#596579}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:17px}
+.product{background:white;padding:20px;border-radius:12px;box-shadow:0 3px 15px #0000000b}
+.price{font-size:21px;font-weight:bold;color:#1769aa}
+.small{font-size:13px;color:#687587}
+.hidden{display:none!important}
+#message{padding:12px;border-radius:7px;margin:12px 0;background:#edf4ff}
+footer{text-align:center;padding:25px;color:#718096}
+</style>
 </head>
 <body>
-    <div class="container">
-        <h1>Digital File Store</h1>
-        <p>Selamat datang di layanan pembelian file digital.</p>
-        <p>Website sedang dalam tahap pengembangan.</p>
+
+<header>
+  <h2>Digital File Store</h2>
+  <button id="adminButton" class="secondary">Login Admin</button>
+</header>
+
+<main>
+  <section class="panel">
+    <h1>Produk Digital</h1>
+    <p>Temukan dan beli dokumen digital dengan mudah.</p>
+  </section>
+
+  <section id="loginPanel" class="panel hidden">
+    <h2>Login Administrator</h2>
+    <form id="loginForm">
+      <label>Email admin</label>
+      <input id="email" type="email" required>
+      <label>Password</label>
+      <input id="password" type="password" required>
+      <button type="submit">Login</button>
+      <button type="button" class="secondary" id="cancelLogin">Batal</button>
+    </form>
+  </section>
+
+  <section id="adminPanel" class="panel hidden">
+    <h2>Dashboard Administrator</h2>
+    <p id="adminEmail" class="small"></p>
+    <h3>Tambah Produk</h3>
+    <form id="productForm">
+      <label>Nama produk</label>
+      <input id="productName" required maxlength="150">
+      <label>Deskripsi</label>
+      <textarea id="productDescription" rows="3"></textarea>
+      <label>Harga (Rupiah)</label>
+      <input id="productPrice" type="number" min="1" step="1" required>
+      <button type="submit">Simpan Produk</button>
+    </form>
+    <button id="logoutButton" class="danger">Logout Admin</button>
+  </section>
+
+  <div id="message" class="hidden" role="status"></div>
+
+  <section>
+    <h2>Daftar Produk</h2>
+    <div id="products" class="grid">
+      <p>Memuat produk...</p>
     </div>
+  </section>
+</main>
+
+<footer>Digital File Store</footer>
+
+<script>
+const SUPABASE_URL = "https://kexqjatiyxodwiwlrewn.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "ISI_PUBLISHABLE_KEY_ANDA";
+
+const db = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
+
+const $ = id => document.getElementById(id);
+
+function message(text) {
+  $("message").textContent = text;
+  $("message").classList.remove("hidden");
+}
+
+function hideMessage() {
+  $("message").classList.add("hidden");
+}
+
+function rupiah(value) {
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0
+  }).format(value);
+}
+
+async function loadProducts() {
+  const { data, error } = await db
+    .from("products")
+    .select("id,name,description,price,is_active,created_at")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    $("products").textContent = "Gagal memuat produk: " + error.message;
+    return;
+  }
+
+  $("products").replaceChildren();
+
+  if (!data.length) {
+    $("products").textContent = "Belum ada produk tersedia.";
+    return;
+  }
+
+  data.forEach(product => {
+    const card = document.createElement("article");
+    card.className = "product";
+
+    const name = document.createElement("h3");
+    name.textContent = product.name;
+
+    const description = document.createElement("p");
+    description.textContent = product.description || "Tidak ada deskripsi.";
+
+    const price = document.createElement("p");
+    price.className = "price";
+    price.textContent = rupiah(product.price);
+
+    card.append(name, description, price);
+
+    if (currentIsAdmin) {
+      const status = document.createElement("p");
+      status.className = "small";
+      status.textContent = product.is_active ? "Aktif" : "Nonaktif";
+
+      const deleteButton = document.createElement("button");
+      deleteButton.className = "danger";
+      deleteButton.textContent = "Hapus Produk";
+      deleteButton.addEventListener("click", () => deleteProduct(product.id));
+
+      card.append(status, deleteButton);
+    }
+
+    $("products").append(card);
+  });
+}
+
+let currentIsAdmin = false;
+
+async function checkAdmin(session) {
+  currentIsAdmin = false;
+  $("adminPanel").classList.add("hidden");
+  $("adminButton").textContent = "Login Admin";
+
+  if (!session) {
+    $("adminEmail").textContent = "";
+    await loadProducts();
+    return;
+  }
+
+  const { data, error } = await db
+    .from("admin_profiles")
+    .select("user_id")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+
+  if (error || !data) {
+    message("Akun ini tidak memiliki hak administrator.");
+    await db.auth.signOut();
+    await loadProducts();
+    return;
+  }
+
+  currentIsAdmin = true;
+  $("adminEmail").textContent = "Login sebagai: " + session.user.email;
+  $("adminPanel").classList.remove("hidden");
+  $("adminButton").textContent = "Dashboard Admin";
+  await loadProducts();
+}
+
+$("adminButton").addEventListener("click", async () => {
+  const { data } = await db.auth.getSession();
+
+  if (data.session && currentIsAdmin) {
+    $("adminPanel").scrollIntoView({ behavior: "smooth" });
+  } else {
+    $("loginPanel").classList.remove("hidden");
+    $("loginPanel").scrollIntoView({ behavior: "smooth" });
+  }
+});
+
+$("cancelLogin").addEventListener("click", () => {
+  $("loginPanel").classList.add("hidden");
+});
+
+$("loginForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  hideMessage();
+
+  const { data, error } = await db.auth.signInWithPassword({
+    email: $("email").value.trim(),
+    password: $("password").value
+  });
+
+  if (error) {
+    message("Login gagal: " + error.message);
+    return;
+  }
+
+  $("loginPanel").classList.add("hidden");
+  await checkAdmin(data.session);
+  message("Login berhasil.");
+});
+
+$("productForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  hideMessage();
+
+  if (!currentIsAdmin) {
+    message("Silakan login sebagai administrator.");
+    return;
+  }
+
+  const name = $("productName").value.trim();
+  const description = $("productDescription").value.trim();
+  const price = Number($("productPrice").value);
+
+  if (!name || !Number.isSafeInteger(price) || price <= 0) {
+    message("Nama dan harga produk harus diisi dengan benar.");
+    return;
+  }
+
+  const { error } = await db.from("products").insert({
+    name,
+    description,
+    price,
+    is_active: true
+  });
+
+  if (error) {
+    message("Gagal menyimpan produk: " + error.message);
+    return;
+  }
+
+  $("productForm").reset();
+  message("Produk berhasil ditambahkan.");
+  await loadProducts();
+});
+
+async function deleteProduct(id) {
+  if (!currentIsAdmin) return;
+  if (!confirm("Yakin ingin menghapus produk ini?")) return;
+
+  const { error } = await db.from("products").delete().eq("id", id);
+
+  if (error) {
+    message("Gagal menghapus: " + error.message);
+    return;
+  }
+
+  message("Produk berhasil dihapus.");
+  await loadProducts();
+}
+
+$("logoutButton").addEventListener("click", async () => {
+  const { error } = await db.auth.signOut();
+  if (error) {
+    message("Logout gagal: " + error.message);
+    return;
+  }
+
+  $("adminPanel").classList.add("hidden");
+  currentIsAdmin = false;
+  $("adminButton").textContent = "Login Admin";
+  message("Anda sudah logout.");
+  await loadProducts();
+});
+
+db.auth.onAuthStateChange((_event, session) => {
+  checkAdmin(session);
+});
+
+(async () => {
+  const { data } = await db.auth.getSession();
+  await checkAdmin(data.session);
+})();
+</script>
 </body>
 </html>
